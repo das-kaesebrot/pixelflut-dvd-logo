@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use args::args::PixelflutClientArgs;
 use clap::Parser;
 use drawer::DrawingHandler;
-use image::{DynamicImage, RgbaImage};
+use image::{DynamicImage};
 use rand::Rng;
 use simple_logger::SimpleLogger;
 
@@ -14,8 +14,7 @@ mod args;
 mod image_util;
 mod drawer;
 
-#[tokio::main]
-async fn main() -> std::io::Result<()> {
+fn main() -> std::io::Result<()> {
     SimpleLogger::new().env().init().unwrap();
 
     let args = PixelflutClientArgs::parse();
