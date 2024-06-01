@@ -1,55 +1,127 @@
-use std::{collections::VecDeque, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}, thread::{self, JoinHandle, Thread}};
+use std::{
+    io::Write, net::TcpStream, sync::{Arc, Mutex}, thread::{self, JoinHandle}
+};
 
-use tokio::net::TcpStream;
+use image::RgbaImage;
 
-trait Drawer {
-    fn new(threads: i32, stream: TcpStream) -> Self;
-    fn run(&mut self);
-    fn stop(&mut self);
-    fn set_offset(&mut self, x: i16, y: i16);
+pub struct DrawingHandler {
+    offset: Arc<(i16, i16)>,
+
+    canvas_size: Arc<(i16, i16)>,
+
+    num_threads: i32,
+    thread_handles: Vec<JoinHandle<()>>,
+
+    signal_shutdown: Arc<Mutex<bool>>,
+
+    tcp_stream: Arc<Mutex<TcpStream>>,
+
+    image: Arc<RgbaImage>,
 }
 
-pub struct MultiThreadedDrawer {
-    threads: i32,
-    offset_x: i16,
-    offset_y: i16,
-    stream: TcpStream,
-    shared_deque: Arc<Mutex<VecDeque<i32>>>,
-    stop_flag: Arc<AtomicBool>,
-
-    children: Vec<JoinHandle<()>>,
-}
-
-impl Drawer for MultiThreadedDrawer {
-    fn new(threads: i32, stream: TcpStream) -> Self {
-
-        Self{threads, stream, offset_x: 0, offset_y: 0, shared_deque: Arc::new(Mutex::new(VecDeque::new())), stop_flag: Arc::new(AtomicBool::new(false)), children: vec![]}
-    }
-
-    fn run(&mut self) {
-        for i in 0..self.threads {
-            let shared_deque_clone = Arc::clone(&self.shared_deque);
-            let stop_flag_clone = Arc::clone(&self.stop_flag);
-            self.children.push(thread::spawn(move || { drawing_thread(i, shared_deque_clone, stop_flag_clone) } ));
+impl DrawingHandler {
+    pub fn new(
+        num_threads: i32,
+        canvas_size: (i16, i16),
+        offset: (i16, i16),
+        stream: TcpStream,
+        image: RgbaImage,
+    ) -> Self {
+        Self {
+            offset: Arc::new(offset),
+            num_threads: num_threads,
+            thread_handles: vec![],
+            canvas_size: Arc::new(canvas_size),
+            signal_shutdown: Arc::new(Mutex::new(false)),
+            tcp_stream: Arc::new(Mutex::new(stream)),
+            image: Arc::new(image),
         }
     }
 
-    fn stop(&mut self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
+    pub fn start_threads(&mut self) {
+        log::info!("Spawning {} threads", self.num_threads);
 
-        while let Some(child) = self.children.pop() {
-            child.join().unwrap();
+        for _ in 0..self.num_threads {
+            let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
+
+            let offset = Arc::clone(&self.offset);
+            let image = Arc::clone(&self.image);
+            let canvas_size = Arc::clone(&self.canvas_size);
+            let stream = Arc::clone(&self.tcp_stream);
+
+            thread::spawn(move || {
+                loop {
+                    // check whether we should shutdown
+                    let shutdown_result = signal_shutdown_clone.try_lock();
+                    if shutdown_result.is_ok_and(|v| *v == true) {
+                        break;
+                    }
+
+                    for (pixel_x, pixel_y, rgb_values) in image.enumerate_pixels() {
+                        let x: i16 = pixel_x as i16 + offset.0;
+                        let y: i16 = pixel_y as i16 + offset.1;
+
+                        // starting to become transparent --> don't draw, skip pixel
+                        if rgb_values[3] <= 240 {
+                            log::debug!(
+                                "Skip [{x}, {y}] because of transparency [{}, {}, {}, {}]",
+                                rgb_values.0[0],
+                                rgb_values.0[1],
+                                rgb_values.0[2],
+                                rgb_values.0[3]
+                            );
+                            continue;
+                        }
+
+                        /*
+                        // only draw every n rows/columns
+                        if x % field_to_draw != 0 || y % field_to_draw != 0 {
+                            continue;
+                        }
+                        */
+
+                        // skip if we're outside of canvas bounds
+                        if (x as i16) > canvas_size.0 as i16 {
+                            continue;
+                        }
+
+                        if (y as i16) > canvas_size.1 as i16 {
+                            continue;
+                        }
+
+                        if x < 0 || y < 0 {
+                            continue;
+                        }
+
+                        let command = format!(
+                            "PX {} {} {:02X}{:02X}{:02X}\n",
+                            x, y, rgb_values[0], rgb_values[1], rgb_values[2]
+                        );
+
+                        {
+                            log::debug!("Trying to write to TcpStream");
+                            let mut stream_mutex = stream.lock().unwrap();
+                            stream_mutex.write_all(command.as_bytes()).unwrap();
+                            log::debug!("Wrote to TcpStream");
+                        }
+                    }
+                }
+            });
         }
     }
 
-    fn set_offset(&mut self, x: i16, y: i16) {
-        self.offset_x = x;
-        self.offset_y = y;
+    pub fn shutdown_threads(&mut self) {
+        while let Some(handle) = self.thread_handles.pop() {
+            handle.join().unwrap();
+        }
     }
-}
 
-fn drawing_thread(index: i32, shared_deq: Arc<Mutex<VecDeque<i32>>>, stop_flag: Arc<AtomicBool>) {
-    while !stop_flag.load(Ordering::Relaxed) {
-        log::debug!("test");
+    pub fn set_offset(&mut self, offset: (i16, i16)) {
+        log::debug!("Set offset to {}, {}", offset.0, offset.1);
+        self.offset = Arc::new(offset);
+    }
+
+    pub fn set_image(&mut self, image: RgbaImage) {
+        self.image = Arc::new(image);
     }
 }
