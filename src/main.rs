@@ -129,14 +129,13 @@ fn main() -> std::io::Result<()> {
     let mut bounce = false;
 
     let mut drawer = DrawingHandler::new(
-        4,
         (canvas_width, canvas_height),
         (offset_x, offset_y),
         stream.try_clone().unwrap(),
         im_rgb.clone(),
     );
 
-    drawer.start_threads();
+    drawer.start_threads(args.threads);
 
     // Draw the image on the Pixelflut canvas
     loop {

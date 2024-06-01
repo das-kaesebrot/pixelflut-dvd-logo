@@ -35,13 +35,16 @@ impl DrawingHandler {
         }
     }
 
-    pub fn start_threads(&mut self) {
-        log::info!("Spawning {} threads", self.num_threads);
+    pub fn start_threads(&mut self, num_threads: u32) {
+        log::info!("Spawning {} threads", num_threads);
 
-        for i in 0..self.num_threads {
+        for i in 0..num_threads {
             let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
 
-            let thread_index = i.clone() as i16 + 1;
+            let thread_index = i.clone() as i16;
+            let num_threads_i16 = num_threads as i16;
+
+            log::info!("Spawned thread #{}", thread_index);
 
             let offset = Arc::clone(&self.offset);
             let image = Arc::clone(&self.image);
