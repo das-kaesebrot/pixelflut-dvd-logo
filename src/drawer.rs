@@ -1,40 +1,37 @@
 use std::{
-    io::Write, net::TcpStream, sync::{Arc, Mutex}, thread::{self, JoinHandle}
+    io::Write, net::TcpStream, sync::{Arc, Mutex, RwLock}, thread::{self, JoinHandle}
 };
 
 use image::RgbaImage;
 
 pub struct DrawingHandler {
-    offset: Arc<(i16, i16)>,
+    offset: Arc<RwLock<(i16, i16)>>,
 
     canvas_size: Arc<(i16, i16)>,
 
-    num_threads: i32,
     thread_handles: Vec<JoinHandle<()>>,
 
     signal_shutdown: Arc<Mutex<bool>>,
 
     tcp_stream: Arc<Mutex<TcpStream>>,
 
-    image: Arc<RgbaImage>,
+    image: Arc<RwLock<RgbaImage>>,
 }
 
 impl DrawingHandler {
     pub fn new(
-        num_threads: i32,
         canvas_size: (i16, i16),
         offset: (i16, i16),
         stream: TcpStream,
         image: RgbaImage,
     ) -> Self {
         Self {
-            offset: Arc::new(offset),
-            num_threads: num_threads,
+            offset: Arc::new(RwLock::new(offset)),
             thread_handles: vec![],
             canvas_size: Arc::new(canvas_size),
             signal_shutdown: Arc::new(Mutex::new(false)),
             tcp_stream: Arc::new(Mutex::new(stream)),
-            image: Arc::new(image),
+            image: Arc::new(RwLock::new(image)),
         }
     }
 
@@ -59,9 +56,10 @@ impl DrawingHandler {
                         break;
                     }
 
-                    for (pixel_x, pixel_y, rgb_values) in image.enumerate_pixels() {
-                        let x: i16 = pixel_x as i16 + offset.0;
-                        let y: i16 = pixel_y as i16 + offset.1;
+                    let offset_mutex = offset.read().unwrap();
+                    let image_mutex = image.read().unwrap();
+
+                    for (pixel_x, pixel_y, rgb_values) in image_mutex.enumerate_pixels() {
 
                         if x % thread_index != 0 || y % thread_index != 0 {
                             continue;
@@ -124,10 +122,12 @@ impl DrawingHandler {
 
     pub fn set_offset(&mut self, offset: (i16, i16)) {
         log::debug!("Set offset to {}, {}", offset.0, offset.1);
-        self.offset = Arc::new(offset);
+        let mut offset_rwlock = self.offset.write().unwrap();
+        *offset_rwlock = offset;
     }
 
     pub fn set_image(&mut self, image: RgbaImage) {
-        self.image = Arc::new(image);
+        let mut image_rwlock = self.image.write().unwrap();
+        *image_rwlock = image;
     }
 }
