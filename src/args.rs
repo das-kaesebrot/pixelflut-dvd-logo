@@ -47,5 +47,9 @@ pub(crate) mod args {
         // Fields to draw with
         #[arg(long, default_value_t = 2)]
         pub fields: u32,
+
+        // Number of threads
+        #[arg(long, default_value_t = 4)]
+        pub threads: u32,
     }
 }
