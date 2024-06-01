@@ -60,8 +60,10 @@ impl DrawingHandler {
                     let image_mutex = image.read().unwrap();
 
                     for (pixel_x, pixel_y, rgb_values) in image_mutex.enumerate_pixels() {
+                        let x: i16 = pixel_x as i16 + offset_mutex.0;
+                        let y: i16 = pixel_y as i16 + offset_mutex.1;
 
-                        if x % thread_index != 0 || y % thread_index != 0 {
+                        if x % num_threads_i16 != thread_index || y % num_threads_i16 != thread_index {
                             continue;
                         }
 
