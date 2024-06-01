@@ -7,13 +7,14 @@ use args::args::PixelflutClientArgs;
 use clap::Parser;
 use image::{DynamicImage, RgbaImage};
 use rand::Rng;
-use resvg::tiny_skia::Pixmap;
-use resvg::usvg::{self, Transform, TreeParsing};
 use simple_logger::SimpleLogger;
 
 mod args;
+mod image_util;
+mod drawer;
 
-fn main() -> std::io::Result<()> {
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
     SimpleLogger::new().env().init().unwrap();
 
     let args = PixelflutClientArgs::parse();
@@ -35,26 +36,7 @@ fn main() -> std::io::Result<()> {
         image_path = "assets/image.png".to_owned();
     }
 
-    let im: DynamicImage; // unused values
-
-    if image_path.ends_with(".svg") {
-        let svg_content = fs::read_to_string(image_path.clone())?;
-        let tree = usvg::Tree::from_str(&svg_content, &usvg::Options::default()).unwrap();
-        let resvg_tree = resvg::Tree::from_usvg(&tree);
-
-        let mut pixmap = Pixmap::new(
-            tree.size.to_int_size().width(),
-            tree.size.to_int_size().height(),
-        )
-        .unwrap();
-
-        let mut pixmap_mut = pixmap.as_mut();
-        resvg_tree.render(Transform::default(), &mut pixmap_mut);
-        let encoded_data = pixmap_mut.to_owned().encode_png().unwrap();
-        im = image::load_from_memory(&encoded_data).unwrap();
-    } else {
-        im = image::open(image_path.clone()).unwrap();
-    }
+    let im: DynamicImage = image_util::get_image_data(image_path.clone()).unwrap();
 
     log::info!("Connecting to '{pixelflut_host}:{pixelflut_port}'");
     log::info!("Using image from path '{image_path}'");
@@ -143,8 +125,8 @@ fn main() -> std::io::Result<()> {
 
     log::info!("Opened {} server connections", streams.len());
 
-    change_color(&mut im_rgb);
-    add_stroke(&mut im_rgb, args.stroke);
+    image_util::change_color(&mut im_rgb);
+    image_util::add_stroke(&mut im_rgb, args.stroke);
 
     let mut bounce = false;
     let mut field_to_draw = 1;
@@ -176,8 +158,8 @@ fn main() -> std::io::Result<()> {
         }
 
         if bounce {
-            change_color(&mut im_rgb);
-            add_stroke(&mut im_rgb, args.stroke);
+            image_util::change_color(&mut im_rgb);
+            image_util::add_stroke(&mut im_rgb, args.stroke);
 
             if args.jitter {
                 drift_x = jitter_drift(&mut drift_x);
@@ -228,86 +210,6 @@ fn jitter_drift(drift: &mut i16) -> i16 {
     }
 
     return *drift;
-}
-
-fn change_color(image: &mut RgbaImage) {
-    let color_r = rand::thread_rng().gen_range(0..255);
-    let color_g = rand::thread_rng().gen_range(0..255);
-    let color_b = rand::thread_rng().gen_range(0..255);
-
-    log::info!("Changing colors to [{color_r}, {color_g}, {color_b}]");
-
-    for pixel in image.pixels_mut() {
-        // starting to become transparent --> don't draw, skip pixel
-        if pixel.0[3] <= 240 {
-            continue;
-        }
-
-        pixel.0[0] = color_r;
-        pixel.0[1] = color_g;
-        pixel.0[2] = color_b;
-    }
-}
-
-fn add_stroke(image: &mut RgbaImage, width: u32) {
-    if width <= 0 {
-        return;
-    }
-
-    let img_clone = image.clone();
-    for (x, y, pixel) in image.enumerate_pixels_mut() {
-        // skip if pixel is not transparent
-        if pixel.0[3] < 240 {
-            continue;
-        }
-
-        let mut set_black: bool = false;
-
-        for neighbor_offset in 0..width {
-            set_black = pixel_is_transparent(x - neighbor_offset, y, &img_clone)
-                || pixel_is_transparent(x + neighbor_offset, y, &img_clone)
-                || pixel_is_transparent(x, y - neighbor_offset, &img_clone)
-                || pixel_is_transparent(x, y + neighbor_offset, &img_clone);
-        }
-
-        if set_black {
-            pixel.0[0] = 0;
-            pixel.0[1] = 0;
-            pixel.0[2] = 0;
-        }
-    }
-}
-
-fn pixel_is_transparent(x: u32, y: u32, image: &RgbaImage) -> bool {
-    let pixel: Option<&image::Rgba<u8>> = image.get_pixel_checked(x, y);
-    if pixel.is_some() {
-        if pixel.unwrap().0[3] < 240 {
-            return true;
-        }
-        return false;
-    }
-
-    // also return true if we're out of bounds
-    // --> since this method is only called on neighbouring pixels of anything that's not transparent, we should also draw a stroke here
-    return true;
-}
-
-fn create_stream(host: String, port: u16) -> Result<TcpStream, Error> {
-    let result = TcpStream::connect((host, port));
-
-    if result.is_err() {
-        return result;
-    }
-
-    let stream = result.unwrap();
-    //stream.set_nonblocking(true)?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    stream
-        .set_write_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    Ok(stream)
 }
 
 fn draw_image(
