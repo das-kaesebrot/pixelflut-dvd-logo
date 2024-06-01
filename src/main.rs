@@ -1,10 +1,11 @@
-use std::fs;
 use std::io::{prelude::*, Error};
 use std::net::TcpStream;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use args::args::PixelflutClientArgs;
 use clap::Parser;
+use drawer::DrawingHandler;
 use image::{DynamicImage, RgbaImage};
 use rand::Rng;
 use simple_logger::SimpleLogger;
@@ -29,7 +30,7 @@ async fn main() -> std::io::Result<()> {
 
     let mut info_counter = 0;
 
-    let mut streams: Vec<TcpStream> = Vec::new();
+    let mut stream: TcpStream;
 
     let mut image_path = args.image_path;
     if image_path.is_empty() {
@@ -100,37 +101,37 @@ async fn main() -> std::io::Result<()> {
     let mut failed_conns = 0;
     let max_failed_conns = 5;
 
-    while streams.len() < size as usize {
+    loop {
         let result = create_stream(pixelflut_host.clone(), pixelflut_port);
 
         if result.is_err() {
             failed_conns += 1;
 
             log::error!(
-                "Couldn't open connection {} - Failed connections {}/{}",
-                streams.len(),
+                "Couldn't open connection - Failed connections {}/{}",
                 failed_conns,
                 max_failed_conns
             );
 
             if failed_conns >= max_failed_conns {
-                break;
+                panic!("Opening a connection finally failed!");
             }
-
-            continue;
+        } else {
+            stream = result.unwrap();
+            break;
         }
-
-        streams.push(result.unwrap());
     }
 
-    log::info!("Opened {} server connections", streams.len());
+    log::info!("Opened server connection");
 
     image_util::change_color(&mut im_rgb);
     image_util::add_stroke(&mut im_rgb, args.stroke);
 
     let mut bounce = false;
-    let mut field_to_draw = 1;
-    let fields = args.fields as i16;
+    
+    let mut drawer = DrawingHandler::new(4, (canvas_width, canvas_height), (offset_x, offset_y), stream.try_clone().unwrap(), im_rgb.clone());
+
+    drawer.start_threads();
 
     // Draw the image on the Pixelflut canvas
     loop {
@@ -169,37 +170,31 @@ async fn main() -> std::io::Result<()> {
             log::info!("Detected bounce");
             log::info!("Offset: [{offset_x}, {offset_y}] - Drift: [{drift_x}, {drift_y}]");
             bounce = false;
+
+            drawer.set_image(im_rgb.clone());
         }
 
-        let mut duration = Duration::ZERO;
-        while duration < draw_duration {
-            draw_image(
-                &mut streams,
-                &im_rgb,
-                (canvas_width, canvas_height),
-                (offset_x, offset_y),
-                field_to_draw,
-                pixelflut_host.clone(),
-                pixelflut_port,
-            )?;
-
-            field_to_draw += 1;
-            if field_to_draw >= fields {
-                field_to_draw = 1;
-            }
-
-            duration = start.elapsed();
-        }
+        drawer.set_offset((offset_x, offset_y));
 
         offset_x += drift_x;
         offset_y += drift_y;
 
         info_counter += 1;
 
-        if duration > Duration::from_secs(1) {
+        let duration = start.elapsed();
+
+        if duration > draw_duration {
             log::warn!("Slow drawing ({:.2}s)", duration.as_secs_f32());
+        } else {
+            let sleep_duration = draw_duration - duration;
+
+            log::debug!("Sleeping for ({:.2}us)", duration.as_micros());
+    
+            thread::sleep(sleep_duration);
         }
     }
+
+    drawer.shutdown_threads();
 }
 
 fn jitter_drift(drift: &mut i16) -> i16 {
@@ -212,72 +207,20 @@ fn jitter_drift(drift: &mut i16) -> i16 {
     return *drift;
 }
 
-fn draw_image(
-    stream: &mut Vec<TcpStream>,
-    image: &RgbaImage,
-    canvas_size: (i16, i16),
-    offset: (i16, i16),
-    field_to_draw: i16,
-    host: String,
-    port: u16,
-) -> std::io::Result<()> {
-    let mut conn_index = 0;
+fn create_stream(host: String, port: u16) -> Result<TcpStream, Error> {
+    let result = TcpStream::connect((host, port));
 
-    for (pixel_x, pixel_y, rgb_values) in image.enumerate_pixels() {
-        let x: i16 = pixel_x as i16 + offset.0;
-        let y: i16 = pixel_y as i16 + offset.1;
-
-        // starting to become transparent --> don't draw, skip pixel
-        if rgb_values[3] <= 240 {
-            log::debug!(
-                "Skip [{x}, {y}] because of transparency [{}, {}, {}, {}]",
-                rgb_values.0[0],
-                rgb_values.0[1],
-                rgb_values.0[2],
-                rgb_values.0[3]
-            );
-            continue;
-        }
-
-        // only draw every n rows/columns
-        if x % field_to_draw != 0 || y % field_to_draw != 0 {
-            continue;
-        }
-
-        // skip if we're outside of canvas bounds
-        if (x as i16) > canvas_size.0 as i16 {
-            continue;
-        }
-
-        if (y as i16) > canvas_size.1 as i16 {
-            continue;
-        }
-
-        if x < 0 || y < 0 {
-            continue;
-        }
-
-        let command = format!(
-            "PX {} {} {:02X}{:02X}{:02X}\n",
-            x, y, rgb_values[0], rgb_values[1], rgb_values[2]
-        );
-
-        let result = stream[conn_index].write_all(command.as_bytes());
-
-        if result.is_err() {
-            log::warn!("Encountered an error while drawing pixel at [{x}, {y}], recreating stream");
-            stream[conn_index] = create_stream(host.clone(), port).unwrap();
-        }
-
-        log::debug!("Conn index {conn_index}");
-
-        if stream.len() > 1 {
-            conn_index += 1;
-            if conn_index > stream.len() - 1 {
-                conn_index = 0;
-            }
-        }
+    if result.is_err() {
+        return result;
     }
 
-    Ok(())
+    let stream = result.unwrap();
+    //stream.set_nonblocking(true)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    Ok(stream)
 }
