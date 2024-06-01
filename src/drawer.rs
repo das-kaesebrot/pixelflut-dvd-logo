@@ -41,8 +41,10 @@ impl DrawingHandler {
     pub fn start_threads(&mut self) {
         log::info!("Spawning {} threads", self.num_threads);
 
-        for _ in 0..self.num_threads {
+        for i in 0..self.num_threads {
             let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
+
+            let thread_index = i.clone() as i16 + 1;
 
             let offset = Arc::clone(&self.offset);
             let image = Arc::clone(&self.image);
@@ -60,6 +62,10 @@ impl DrawingHandler {
                     for (pixel_x, pixel_y, rgb_values) in image.enumerate_pixels() {
                         let x: i16 = pixel_x as i16 + offset.0;
                         let y: i16 = pixel_y as i16 + offset.1;
+
+                        if x % thread_index != 0 || y % thread_index != 0 {
+                            continue;
+                        }
 
                         // starting to become transparent --> don't draw, skip pixel
                         if rgb_values[3] <= 240 {
