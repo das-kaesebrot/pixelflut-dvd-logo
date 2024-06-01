@@ -6,13 +6,13 @@ use std::time::{Duration, Instant};
 use args::args::PixelflutClientArgs;
 use clap::Parser;
 use drawer::DrawingHandler;
-use image::{DynamicImage};
+use image::DynamicImage;
 use rand::Rng;
 use simple_logger::SimpleLogger;
 
 mod args;
-mod image_util;
 mod drawer;
+mod image_util;
 
 fn main() -> std::io::Result<()> {
     SimpleLogger::new().env().init().unwrap();
@@ -29,7 +29,7 @@ fn main() -> std::io::Result<()> {
 
     let mut info_counter = 0;
 
-    let mut stream: TcpStream;
+    let stream: TcpStream;
 
     let mut image_path = args.image_path;
     if image_path.is_empty() {
@@ -127,8 +127,14 @@ fn main() -> std::io::Result<()> {
     image_util::add_stroke(&mut im_rgb, args.stroke);
 
     let mut bounce = false;
-    
-    let mut drawer = DrawingHandler::new(4, (canvas_width, canvas_height), (offset_x, offset_y), stream.try_clone().unwrap(), im_rgb.clone());
+
+    let mut drawer = DrawingHandler::new(
+        4,
+        (canvas_width, canvas_height),
+        (offset_x, offset_y),
+        stream.try_clone().unwrap(),
+        im_rgb.clone(),
+    );
 
     drawer.start_threads();
 
@@ -188,7 +194,7 @@ fn main() -> std::io::Result<()> {
             let sleep_duration = draw_duration - duration;
 
             log::debug!("Sleeping for ({:.2}us)", duration.as_micros());
-    
+
             thread::sleep(sleep_duration);
         }
     }
