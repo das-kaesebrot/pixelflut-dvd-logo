@@ -106,21 +106,21 @@ fn main() -> std::io::Result<()> {
     loop {
         let result = create_stream(pixelflut_host.clone(), pixelflut_port);
 
-        if result.is_err() {
-            failed_conns += 1;
-
-            log::error!(
-                "Couldn't open connection - Failed connections {}/{}",
-                failed_conns,
-                max_failed_conns
-            );
-
-            if failed_conns >= max_failed_conns {
-                panic!("Opening a connection finally failed!");
-            }
-        } else {
+        if result.is_ok() {
             stream = result.unwrap();
             break;
+        }
+
+        failed_conns += 1;
+
+        log::error!(
+            "Couldn't open connection - Failed connections {}/{}",
+            failed_conns,
+            max_failed_conns
+        );
+
+        if failed_conns >= max_failed_conns {
+            panic!("Opening a connection finally failed!");
         }
     }
 
