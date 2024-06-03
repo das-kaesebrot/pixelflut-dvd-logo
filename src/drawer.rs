@@ -39,6 +39,8 @@ impl DrawingHandler {
 
     pub fn start_threads(&mut self, num_threads: u32) {
         log::info!("Spawning {} threads", num_threads);
+        
+        let (sender, receiver) = unbounded();
 
         for i in 0..num_threads {
             let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
@@ -51,7 +53,8 @@ impl DrawingHandler {
             let offset = Arc::clone(&self.offset);
             let image = Arc::clone(&self.image);
             let canvas_size = Arc::clone(&self.canvas_size);
-            let stream = Arc::clone(&self.tcp_stream);
+
+            let local_sender = sender.clone();
 
             self.thread_handles.push(thread::spawn(move || {
                 loop {
@@ -110,16 +113,34 @@ impl DrawingHandler {
                             x, y, rgb_values[0], rgb_values[1], rgb_values[2]
                         );
 
-                        {
-                            log::debug!("Trying to write to TcpStream");
-                            let mut stream_mutex = stream.lock().unwrap();
-                            stream_mutex.write_all(command.as_bytes()).unwrap();
-                            log::debug!("Wrote to TcpStream");
-                        }
+                        log::debug!("Trying to write to stream");
+                        local_sender.send(command.as_bytes().to_owned()).unwrap();
+                        log::debug!("Wrote to stream");
                     }
                 }
-            });
+            }));
         }
+
+        let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
+        let tcp_stream = Arc::clone(&self.tcp_stream);
+
+        self.thread_handles.push(thread::spawn(move || {
+            loop {
+                // check whether we should shutdown
+                let shutdown_result = signal_shutdown_clone.read();
+                if shutdown_result.is_ok_and(|v| *v == true) {
+                    log::info!("Got shutdown signal, stopping writer thread");
+                    break;
+                }
+
+                log::info!("Testing");
+
+                while let Ok(data) = receiver.recv_timeout(time::Duration::from_secs(1)) {
+                    let mut tcp_stream_lock = tcp_stream.lock().unwrap();
+                    tcp_stream_lock.write(data.as_slice()).unwrap();
+                }
+            }
+        }));
     }
 
     pub fn shutdown_threads(&mut self) {
