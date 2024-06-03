@@ -100,6 +100,9 @@ fn main() -> std::io::Result<()> {
     let mut failed_conns = 0;
     let max_failed_conns = 5;
 
+    let term = Arc::new(AtomicBool::new(false));
+    signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&term))?;
+
     loop {
         let result = create_stream(pixelflut_host.clone(), pixelflut_port);
 
@@ -138,7 +141,7 @@ fn main() -> std::io::Result<()> {
     drawer.start_threads(args.threads);
 
     // Draw the image on the Pixelflut canvas
-    loop {
+    while !term.load(Ordering::Relaxed) {
         let start = Instant::now();
 
         // Every 1000 iterations, display some stats
@@ -198,7 +201,11 @@ fn main() -> std::io::Result<()> {
         }
     }
 
+    log::info!("Got SIGINT, shutting down");
     drawer.shutdown_threads();
+    log::info!("Shut down successfully");
+
+    Ok(())
 }
 
 fn jitter_drift(drift: &mut i16) -> i16 {
