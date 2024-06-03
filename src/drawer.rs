@@ -53,7 +53,7 @@ impl DrawingHandler {
             let canvas_size = Arc::clone(&self.canvas_size);
             let stream = Arc::clone(&self.tcp_stream);
 
-            thread::spawn(move || {
+            self.thread_handles.push(thread::spawn(move || {
                 loop {
                     // check whether we should shutdown
                     let shutdown_result = signal_shutdown_clone.read();
