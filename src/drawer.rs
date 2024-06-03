@@ -1,7 +1,9 @@
+use core::time;
 use std::{
-    io::Write, net::TcpStream, sync::{Arc, Mutex, RwLock}, thread::{self, JoinHandle}
+    collections::VecDeque, io::Write, net::TcpStream, sync::{Arc, Mutex, RwLock}, thread::{self, JoinHandle}
 };
 
+use crossbeam_channel::unbounded;
 use image::RgbaImage;
 
 pub struct DrawingHandler {
@@ -11,7 +13,7 @@ pub struct DrawingHandler {
 
     thread_handles: Vec<JoinHandle<()>>,
 
-    signal_shutdown: Arc<Mutex<bool>>,
+    signal_shutdown: Arc<RwLock<bool>>,
 
     tcp_stream: Arc<Mutex<TcpStream>>,
 
@@ -29,7 +31,7 @@ impl DrawingHandler {
             offset: Arc::new(RwLock::new(offset)),
             thread_handles: vec![],
             canvas_size: Arc::new(canvas_size),
-            signal_shutdown: Arc::new(Mutex::new(false)),
+            signal_shutdown: Arc::new(RwLock::new(false)),
             tcp_stream: Arc::new(Mutex::new(stream)),
             image: Arc::new(RwLock::new(image)),
         }
@@ -54,8 +56,9 @@ impl DrawingHandler {
             thread::spawn(move || {
                 loop {
                     // check whether we should shutdown
-                    let shutdown_result = signal_shutdown_clone.try_lock();
+                    let shutdown_result = signal_shutdown_clone.read();
                     if shutdown_result.is_ok_and(|v| *v == true) {
+                        log::info!("Got shutdown signal, stopping drawing #{}", thread_index);
                         break;
                     }
 
@@ -120,6 +123,11 @@ impl DrawingHandler {
     }
 
     pub fn shutdown_threads(&mut self) {
+        {
+            let mut shutdown_signal_rwlock = self.signal_shutdown.write().unwrap();
+            *shutdown_signal_rwlock = true;
+        }
+
         while let Some(handle) = self.thread_handles.pop() {
             handle.join().unwrap();
         }
