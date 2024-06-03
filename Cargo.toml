@@ -12,3 +12,5 @@ simple_logger = "4.2.0"
 clap = { version = "4.4.8", features = ["derive"] }
 rand = "0.8.5"
 resvg = "0.37.0"
+signal-hook = "0.3.17"
+crossbeam-channel = "0.5.13"
