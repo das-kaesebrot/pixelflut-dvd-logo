@@ -3,7 +3,6 @@ use std::{
     collections::VecDeque, io::Write, net::TcpStream, sync::{Arc, Mutex, RwLock}, thread::{self, JoinHandle}
 };
 
-use crossbeam_channel::unbounded;
 use image::RgbaImage;
 
 pub struct DrawingHandler {
@@ -18,6 +17,8 @@ pub struct DrawingHandler {
     tcp_stream: Arc<Mutex<TcpStream>>,
 
     image: Arc<RwLock<RgbaImage>>,
+
+    write_buf: Arc<Mutex<VecDeque<Vec<u8>>>>
 }
 
 impl DrawingHandler {
@@ -34,13 +35,12 @@ impl DrawingHandler {
             signal_shutdown: Arc::new(RwLock::new(false)),
             tcp_stream: Arc::new(Mutex::new(stream)),
             image: Arc::new(RwLock::new(image)),
+            write_buf: Arc::new(Mutex::new(VecDeque::new()))
         }
     }
 
     pub fn start_threads(&mut self, num_threads: u32) {
         log::info!("Spawning {} threads", num_threads);
-        
-        let (sender, receiver) = unbounded();
 
         for i in 0..num_threads {
             let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
@@ -53,8 +53,7 @@ impl DrawingHandler {
             let offset = Arc::clone(&self.offset);
             let image = Arc::clone(&self.image);
             let canvas_size = Arc::clone(&self.canvas_size);
-
-            let local_sender = sender.clone();
+            let write_buf = Arc::clone(&self.write_buf);
 
             self.thread_handles.push(thread::spawn(move || {
                 loop {
@@ -67,6 +66,7 @@ impl DrawingHandler {
 
                     let offset_mutex = offset.read().unwrap();
                     let image_mutex = image.read().unwrap();
+                    let mut image_command_buffer: Vec<u8> = Vec::new();
 
                     for (pixel_x, pixel_y, rgb_values) in image_mutex.enumerate_pixels() {
                         let x: i16 = pixel_x as i16 + offset_mutex.0;
@@ -114,15 +114,20 @@ impl DrawingHandler {
                         );
 
                         log::debug!("Trying to write to stream");
-                        local_sender.send(command.as_bytes().to_owned()).unwrap();
+                        image_command_buffer.extend(command.as_bytes());
                         log::debug!("Wrote to stream");
                     }
+
+                    let mut write_buf_mutex = write_buf.lock().unwrap();
+                    write_buf_mutex.push_back(image_command_buffer.clone());
                 }
             }));
         }
 
-        let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
         let tcp_stream = Arc::clone(&self.tcp_stream);
+
+        let signal_shutdown_clone = Arc::clone(&self.signal_shutdown);
+        let write_buf = Arc::clone(&self.write_buf);
 
         self.thread_handles.push(thread::spawn(move || {
             loop {
@@ -133,12 +138,16 @@ impl DrawingHandler {
                     break;
                 }
 
-                log::info!("Testing");
+                {
+                    let mut write_buf_mutex = write_buf.lock().unwrap();
 
-                while let Ok(data) = receiver.recv_timeout(time::Duration::from_secs(1)) {
-                    let mut tcp_stream_lock = tcp_stream.lock().unwrap();
-                    tcp_stream_lock.write(data.as_slice()).unwrap();
+                    while let Some(data) = write_buf_mutex.pop_front() {
+                        let mut tcp_stream_lock = tcp_stream.lock().unwrap();
+                        tcp_stream_lock.write(data.as_slice()).unwrap();
+                    }
                 }
+
+                thread::sleep(time::Duration::from_millis(1000));
             }
         }));
     }
