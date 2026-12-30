@@ -21,7 +21,8 @@ func (pf *PixelflutClient) GeneratePixelData() {
 				if c.A < 248 {
 					continue
 				}
-				fmt.Fprintf(&sb, template, canvasPosX, canvasPosY, 0, 0, 0, 255)
+				slog.Debug("drawing at", slog.Int("x", canvasPosX), slog.Int("y", canvasPosY))
+				fmt.Fprintf(&sb, template, canvasPosX, canvasPosY, c.R, c.G, c.B, 255)
 			}
 		}
 
