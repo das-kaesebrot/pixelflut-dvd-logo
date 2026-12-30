@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -98,13 +99,16 @@ func (pf *PixelflutClient) DrawImageAtOffset() {
 			pf.data[n] = built
 		}
 
-		sleepTime := frametime - time.Since(start)
+		drawTime := time.Since(start)
+		sleepTime := frametime - drawTime
 		if sleepTime < 0 {
 			slog.Warn("negative sleep time", slog.Any("sleep_time", sleepTime))
 			sleepTime = 0
 		}
 
 		slog.Info("canvas offset", slog.Int("x", int(x)), slog.Int("y", int(y)))
+
+		fmt.Fprintf(os.Stdout, "\033[0K\r [x: %6d] [y: %6d] [draw: %10s]\r", int(x), int(y), drawTime)
 		time.Sleep(sleepTime)
 	}
 }
