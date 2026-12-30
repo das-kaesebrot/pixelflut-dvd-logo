@@ -112,7 +112,7 @@ func (pf *PixelflutClient) Init() (err error) {
 	if err := img.AddColorOverlay(&newImg, randomColor); err != nil {
 		return err
 	}
-	// img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
+	img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
 	*pf.img = newImg
 
 	slog.Info("Canvas size", slog.Int("canvas_x", int(pf.canvas.MaxX)), slog.Int("canvas_y", int(pf.canvas.MaxY)))

@@ -41,38 +41,48 @@ func ResizeImage(scaleFactor float32, src *image.NRGBA) *image.NRGBA {
 }
 
 func AddStroke(src *image.NRGBA, thickness int, alphaThreshold uint8) {
-	copied := new(image.NRGBA)
-	*copied = *src
+	mask := dilateMask(src, thickness, alphaThreshold)
 
-	aThreshold := uint32(alphaThreshold)
-	aThreshold |= aThreshold << 8
+	black := color.NRGBA{0, 0, 0, math.MaxUint8}
 
 	for x := range src.Bounds().Max.X {
 		for y := range src.Bounds().Max.Y {
-			c := copied.At(x, y)
-			_, _, _, a := c.RGBA()
-			if a < aThreshold {
+			c := src.NRGBAAt(x, y)
+			if c.A > alphaThreshold {
 				continue
 			}
 
-			apply_stroke := false
-			for offset := range thickness {
-				apply_stroke = isTransparent(copied.At(x-offset, y), aThreshold) ||
-					isTransparent(copied.At(x+offset, y), aThreshold) ||
-					isTransparent(copied.At(x, y-offset), aThreshold) ||
-					isTransparent(copied.At(x, y+offset), aThreshold)
-			}
-
-			if apply_stroke {
-				src.Set(x, y, color.NRGBA{0, 0, 0, 0})
+			if mask[x][y] {
+				src.SetNRGBA(x, y, black)
 			}
 		}
 	}
 }
 
-func isTransparent(c color.Color, aThreshold uint32) bool {
-	_, _, _, a := c.RGBA()
-	return a < aThreshold
+func dilateMask(src *image.NRGBA, radius int, alphaThreshold uint8) [][]bool {
+	mask := make([][]bool, src.Bounds().Max.X)
+
+	for x := range src.Bounds().Max.X {
+		line := make([]bool, src.Bounds().Max.Y)
+		for y := range src.Bounds().Max.Y {
+			line[y] = maskTouchesImageAt(x, y, src, radius, alphaThreshold)
+		}
+		mask[x] = line
+	}
+
+	return mask
+}
+
+func maskTouchesImageAt(x, y int, src *image.NRGBA, radius int, alphaThreshold uint8) bool {
+	for maskX := x - radius; maskX < x+radius; maskX++ {
+		for maskY := y - radius; maskY < y+radius; maskY++ {
+			if c := src.NRGBAAt(maskX, maskY); c.A > alphaThreshold {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func AddColorOverlay(src *image.NRGBA, c color.NRGBA) error {

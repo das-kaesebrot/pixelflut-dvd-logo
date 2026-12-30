@@ -100,7 +100,7 @@ func (pf *PixelflutClient) GenerateOffsetAndChangeColor() {
 
 			newImg := *pf.imgUnmodified
 			_ = img.AddColorOverlay(&newImg, randomColor)
-			// img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
+			img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
 			*pf.img = newImg
 		}
 
