@@ -40,26 +40,26 @@ func ResizeImage(scaleFactor float32, src *image.NRGBA) *image.NRGBA {
 	return dst
 }
 
-func AddStroke(src *image.NRGBA, thickness int, alphaThreshold uint8) {
+func AddStroke(src *image.RGBA, thickness int, alphaThreshold uint8) {
 	mask := dilateMask(src, thickness, alphaThreshold)
 
-	black := color.NRGBA{0, 0, 0, math.MaxUint8}
+	black := color.RGBA{0, 0, 0, math.MaxUint8}
 
 	for x := range src.Bounds().Max.X {
 		for y := range src.Bounds().Max.Y {
-			c := src.NRGBAAt(x, y)
+			c := src.RGBAAt(x, y)
 			if c.A > alphaThreshold {
 				continue
 			}
 
 			if mask[x][y] {
-				src.SetNRGBA(x, y, black)
+				src.SetRGBA(x, y, black)
 			}
 		}
 	}
 }
 
-func dilateMask(src *image.NRGBA, radius int, alphaThreshold uint8) [][]bool {
+func dilateMask(src *image.RGBA, radius int, alphaThreshold uint8) [][]bool {
 	mask := make([][]bool, src.Bounds().Max.X)
 
 	for x := range src.Bounds().Max.X {
@@ -73,10 +73,10 @@ func dilateMask(src *image.NRGBA, radius int, alphaThreshold uint8) [][]bool {
 	return mask
 }
 
-func maskTouchesImageAt(x, y int, src *image.NRGBA, radius int, alphaThreshold uint8) bool {
+func maskTouchesImageAt(x, y int, src *image.RGBA, radius int, alphaThreshold uint8) bool {
 	for maskX := x - radius; maskX < x+radius; maskX++ {
 		for maskY := y - radius; maskY < y+radius; maskY++ {
-			if c := src.NRGBAAt(maskX, maskY); c.A > alphaThreshold {
+			if c := src.RGBAAt(maskX, maskY); c.A > alphaThreshold {
 				return true
 			}
 		}
@@ -85,11 +85,11 @@ func maskTouchesImageAt(x, y int, src *image.NRGBA, radius int, alphaThreshold u
 	return false
 }
 
-func AddColorOverlay(src *image.NRGBA, c color.NRGBA) error {
+func AddColorOverlay(src *image.RGBA, c color.RGBA) error {
 	for x := range src.Bounds().Max.X {
 		for y := range src.Bounds().Max.Y {
 			cOld := src.At(x, y)
-			cOldCasted, ok := cOld.(color.NRGBA)
+			cOldCasted, ok := cOld.(color.RGBA)
 			if !ok {
 				return errors.New("color is not of expected type NRGBA")
 			}
@@ -101,11 +101,18 @@ func AddColorOverlay(src *image.NRGBA, c color.NRGBA) error {
 	return nil
 }
 
-func GetRandomColor() color.NRGBA {
-	return color.NRGBA{
+func GetRandomColor() color.RGBA {
+	return color.RGBA{
 		R: uint8(rand.IntN(math.MaxUint8)),
 		G: uint8(rand.IntN(math.MaxUint8)),
 		B: uint8(rand.IntN(math.MaxUint8)),
 		A: math.MaxUint8,
 	}
+}
+
+func Clone(src image.Image) *image.RGBA {
+	b := src.Bounds()
+	dst := image.NewRGBA(b)
+	draw.Draw(dst, b, src, b.Min, draw.Src)
+	return dst
 }

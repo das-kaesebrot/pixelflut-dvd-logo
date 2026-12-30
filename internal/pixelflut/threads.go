@@ -19,7 +19,7 @@ func (pf *PixelflutClient) GeneratePixelData() {
 
 		for x := 0; x < imgSize.Bounds().Max.X; x++ {
 			for y := 0; y < imgSize.Bounds().Max.Y; y++ {
-				c := pf.img.NRGBAAt(x, y)
+				c := pf.img.RGBAAt(x, y)
 				canvasPosX, canvasPosY := int(pf.offset.X)+x, int(pf.offset.Y)+y
 				if c.A < pf.alphaThreshold {
 					continue
