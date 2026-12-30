@@ -36,3 +36,28 @@ func ResizeImage(scaleFactor float32, src *image.NRGBA) *image.NRGBA {
 	draw.NearestNeighbor.Scale(dst, dst.Rect, src, src.Bounds(), draw.Over, nil)
 	return dst
 }
+
+func AddColorOverlay(src *image.NRGBA, c color.NRGBA, alphaThreshold uint32) error {
+	for x := range src.Bounds().Max.X {
+		for y := range src.Bounds().Max.Y {
+			cOld := src.At(x, y)
+			cOldCasted, ok := cOld.(color.NRGBA)
+			if !ok {
+				return errors.New("color is not of expected type NRGBA")
+			}
+			c.A = cOldCasted.A
+			src.Set(x, y, c)
+		}
+	}
+
+	return nil
+}
+
+func GetRandomColor() color.NRGBA {
+	return color.NRGBA{
+		R: uint8(rand.IntN(math.MaxUint8)),
+		G: uint8(rand.IntN(math.MaxUint8)),
+		B: uint8(rand.IntN(math.MaxUint8)),
+		A: math.MaxUint8,
+	}
+}
