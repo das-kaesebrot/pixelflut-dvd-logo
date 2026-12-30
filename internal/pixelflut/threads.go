@@ -11,33 +11,7 @@ import (
 	"dev.kaesebrot.eu/go/pixelflut-client/internal/img"
 )
 
-func (pf *PixelflutClient) GeneratePixelData() {
-	imgSize := pf.img.Bounds()
-
-	for {
-		var sb strings.Builder
-
-		for x := 0; x < imgSize.Bounds().Max.X; x++ {
-			for y := 0; y < imgSize.Bounds().Max.Y; y++ {
-				c := pf.img.RGBAAt(x, y)
-				canvasPosX, canvasPosY := int(pf.offset.X)+x, int(pf.offset.Y)+y
-				if c.A < pf.alphaThreshold {
-					continue
-				}
-				slog.Debug("drawing at", slog.Int("x", canvasPosX), slog.Int("y", canvasPosY))
-				fmt.Fprintf(&sb, template, canvasPosX, canvasPosY, c.R, c.G, c.B, 0)
-			}
-		}
-
-		built := sb.String()
-
-		for n := range pf.threads {
-			pf.data[n] = built
-		}
-	}
-}
-
-func (pf *PixelflutClient) GenerateOffsetAndChangeColor() {
+func (pf *PixelflutClient) DrawImageAtOffset() {
 	rect := pf.img.Bounds()
 
 	pf.offset.X = 0.0
@@ -104,6 +78,26 @@ func (pf *PixelflutClient) GenerateOffsetAndChangeColor() {
 			*pf.img = *newImg
 		}
 
+		var sb strings.Builder
+
+		for x := 0; x < pf.img.Rect.Bounds().Max.X; x++ {
+			for y := 0; y < pf.img.Rect.Bounds().Max.Y; y++ {
+				c := pf.img.RGBAAt(x, y)
+				canvasPosX, canvasPosY := int(pf.offset.X)+x, int(pf.offset.Y)+y
+				if c.A < pf.alphaThreshold {
+					continue
+				}
+				slog.Debug("drawing at", slog.Int("x", canvasPosX), slog.Int("y", canvasPosY))
+				fmt.Fprintf(&sb, template, canvasPosX, canvasPosY, c.R, c.G, c.B, 0)
+			}
+		}
+
+		built := sb.String()
+
+		for n := range pf.threads {
+			pf.data[n] = built
+		}
+
 		sleepTime := frametime - time.Since(start)
 		if sleepTime < 0 {
 			sleepTime = 0
@@ -125,8 +119,7 @@ func (pf *PixelflutClient) WriteThread(i int) {
 func (pf *PixelflutClient) StartThreads() {
 	var wg sync.WaitGroup
 
-	wg.Go(pf.GenerateOffsetAndChangeColor)
-	wg.Go(pf.GeneratePixelData)
+	wg.Go(pf.DrawImageAtOffset)
 
 	for threadNum := range pf.threads {
 		wg.Go(func() {
