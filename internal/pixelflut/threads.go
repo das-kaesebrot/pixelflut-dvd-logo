@@ -21,11 +21,11 @@ func (pf *PixelflutClient) GeneratePixelData() {
 			for y := 0; y < imgSize.Bounds().Max.Y; y++ {
 				c := pf.img.NRGBAAt(x, y)
 				canvasPosX, canvasPosY := int(pf.offset.X)+x, int(pf.offset.Y)+y
-				if c.A < 248 {
+				if c.A < pf.alphaThreshold {
 					continue
 				}
 				slog.Debug("drawing at", slog.Int("x", canvasPosX), slog.Int("y", canvasPosY))
-				fmt.Fprintf(&sb, template, canvasPosX, canvasPosY, c.R, c.G, c.B, 255)
+				fmt.Fprintf(&sb, template, canvasPosX, canvasPosY, c.R, c.G, c.B, 0)
 			}
 		}
 
@@ -98,7 +98,10 @@ func (pf *PixelflutClient) GenerateOffsetAndChangeColor() {
 				slog.Int("g", int(randomColor.G)),
 				slog.Int("b", int(randomColor.B)))
 
-			_ = img.AddColorOverlay(pf.img, randomColor, 248)
+			newImg := *pf.imgUnmodified
+			_ = img.AddColorOverlay(&newImg, randomColor)
+			// img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
+			*pf.img = newImg
 		}
 
 		sleepTime := frametime - time.Since(start)

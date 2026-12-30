@@ -36,7 +36,7 @@ func run() (err error) {
 	}
 	img := img.ResizeImage(0.05, srcImg)
 
-	client, err := pixelflut.New(pixelflutServer, threads, img, 30, 10, 10)
+	client, err := pixelflut.New(pixelflutServer, threads, img, 30, 120, 60, 3, 240)
 	if err != nil {
 		return err
 	}

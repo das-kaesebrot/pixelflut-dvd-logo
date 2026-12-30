@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"image"
+	"image/color"
 	"log/slog"
+	"math"
+	"math/rand/v2"
 	"os"
 
 	"golang.org/x/image/draw"
@@ -37,7 +40,42 @@ func ResizeImage(scaleFactor float32, src *image.NRGBA) *image.NRGBA {
 	return dst
 }
 
-func AddColorOverlay(src *image.NRGBA, c color.NRGBA, alphaThreshold uint32) error {
+func AddStroke(src *image.NRGBA, thickness int, alphaThreshold uint8) {
+	copied := new(image.NRGBA)
+	*copied = *src
+
+	aThreshold := uint32(alphaThreshold)
+	aThreshold |= aThreshold << 8
+
+	for x := range src.Bounds().Max.X {
+		for y := range src.Bounds().Max.Y {
+			c := copied.At(x, y)
+			_, _, _, a := c.RGBA()
+			if a < aThreshold {
+				continue
+			}
+
+			apply_stroke := false
+			for offset := range thickness {
+				apply_stroke = isTransparent(copied.At(x-offset, y), aThreshold) ||
+					isTransparent(copied.At(x+offset, y), aThreshold) ||
+					isTransparent(copied.At(x, y-offset), aThreshold) ||
+					isTransparent(copied.At(x, y+offset), aThreshold)
+			}
+
+			if apply_stroke {
+				src.Set(x, y, color.NRGBA{0, 0, 0, 0})
+			}
+		}
+	}
+}
+
+func isTransparent(c color.Color, aThreshold uint32) bool {
+	_, _, _, a := c.RGBA()
+	return a < aThreshold
+}
+
+func AddColorOverlay(src *image.NRGBA, c color.NRGBA) error {
 	for x := range src.Bounds().Max.X {
 		for y := range src.Bounds().Max.Y {
 			cOld := src.At(x, y)

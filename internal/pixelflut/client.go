@@ -23,7 +23,10 @@ type PixelflutClient struct {
 	offset PixelflutOffset
 	canvas PixelflutCanvas
 
-	img *image.NRGBA
+	img             *image.NRGBA
+	imgUnmodified   *image.NRGBA
+	strokeThickness int
+	alphaThreshold  uint8
 }
 
 type PixelflutOffset struct {
@@ -50,13 +53,18 @@ const (
 	template = "PX %d %d %02x%02x%02x%02x\n"
 )
 
-func New(addr string, threads int, img *image.NRGBA, framerate int, driftX int, driftY int) (*PixelflutClient, error) {
+func New(addr string, threads int, img *image.NRGBA, framerate int, driftX int, driftY int, strokeThickness int, alphaThreshold uint8) (*PixelflutClient, error) {
+	copiedImage := new(image.NRGBA)
+	*copiedImage = *img
 	return new(PixelflutClient{
-		conn:    nil,
-		data:    make([]string, threads),
-		threads: threads,
-		addr:    addr,
-		img:     img,
+		conn:            nil,
+		data:            make([]string, threads),
+		threads:         threads,
+		addr:            addr,
+		img:             img,
+		imgUnmodified:   copiedImage,
+		strokeThickness: strokeThickness,
+		alphaThreshold:  alphaThreshold,
 		offset: PixelflutOffset{
 			HorizontalDriftRight: true,
 			VerticalDriftRight:   true,
@@ -100,9 +108,12 @@ func (pf *PixelflutClient) Init() (err error) {
 		slog.Int("r", int(randomColor.R)),
 		slog.Int("g", int(randomColor.G)),
 		slog.Int("b", int(randomColor.B)))
-	if err := img.AddColorOverlay(pf.img, randomColor, 248); err != nil {
+	newImg := *pf.imgUnmodified
+	if err := img.AddColorOverlay(&newImg, randomColor); err != nil {
 		return err
 	}
+	// img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
+	*pf.img = newImg
 
 	slog.Info("Canvas size", slog.Int("canvas_x", int(pf.canvas.MaxX)), slog.Int("canvas_y", int(pf.canvas.MaxY)))
 
