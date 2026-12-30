@@ -17,8 +17,7 @@ func (pf *PixelflutClient) GeneratePixelData() {
 		for x := 0; x < imgSize.Bounds().Max.X; x++ {
 			for y := 0; y < imgSize.Bounds().Max.Y; y++ {
 				c := pf.img.RGBA64At(x, y)
-				//				canvasPosX, canvasPosY := pf.offsetX+x, pf.offsetY+y
-				canvasPosX, canvasPosY := x, y
+				canvasPosX, canvasPosY := int(pf.offset.X.Load())+x, int(pf.offset.Y.Load())+y
 				if c.A < 248 {
 					continue
 				}
