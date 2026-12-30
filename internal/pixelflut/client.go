@@ -80,9 +80,13 @@ func (pf *PixelflutClient) Init() (err error) {
 	conn.SetNoDelay(true)
 	pf.conn = conn
 
+	slog.Info("Connected")
+
 	if err := pf.SetCanvasSize(); err != nil {
 		return err
 	}
+
+	slog.Info("Canvas size", slog.Int("canvas_x", int(pf.canvas.MaxX)), slog.Int("canvas_y", int(pf.canvas.MaxY)))
 
 	return nil
 }
