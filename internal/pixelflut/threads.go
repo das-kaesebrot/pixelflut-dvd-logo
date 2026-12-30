@@ -101,7 +101,7 @@ func (pf *PixelflutClient) GenerateOffsetAndChangeColor() {
 			newImg := *pf.imgUnmodified
 			_ = img.AddColorOverlay(&newImg, randomColor)
 			img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
-			*pf.img = newImg
+			pf.img = new(newImg)
 		}
 
 		sleepTime := frametime - time.Since(start)

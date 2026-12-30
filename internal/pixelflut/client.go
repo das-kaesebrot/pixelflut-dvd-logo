@@ -113,7 +113,7 @@ func (pf *PixelflutClient) Init() (err error) {
 		return err
 	}
 	img.AddStroke(&newImg, pf.strokeThickness, pf.alphaThreshold)
-	*pf.img = newImg
+	pf.img = new(newImg)
 
 	slog.Info("Canvas size", slog.Int("canvas_x", int(pf.canvas.MaxX)), slog.Int("canvas_y", int(pf.canvas.MaxY)))
 
