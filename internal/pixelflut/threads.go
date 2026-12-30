@@ -100,6 +100,7 @@ func (pf *PixelflutClient) DrawImageAtOffset() {
 
 		sleepTime := frametime - time.Since(start)
 		if sleepTime < 0 {
+			slog.Warn("negative sleep time", slog.Any("sleep_time", sleepTime))
 			sleepTime = 0
 		}
 
