@@ -9,7 +9,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"sync/atomic"
+
+	"dev.kaesebrot.eu/go/pixelflut-client/internal/img"
 )
 
 type PixelflutClient struct {
@@ -26,11 +27,16 @@ type PixelflutClient struct {
 }
 
 type PixelflutOffset struct {
-	X atomic.Int32
-	Y atomic.Int32
+	X float64
+	Y float64
 
 	HorizontalDriftRight bool
 	VerticalDriftRight   bool
+
+	Framerate int
+
+	DriftFactorX int
+	DriftFactorY int
 }
 
 type PixelflutCanvas struct {
@@ -44,7 +50,7 @@ const (
 	template = "PX %d %d %02x%02x%02x%02x\n"
 )
 
-func New(addr string, threads int, img *image.NRGBA) (*PixelflutClient, error) {
+func New(addr string, threads int, img *image.NRGBA, framerate int, driftX int, driftY int) (*PixelflutClient, error) {
 	return new(PixelflutClient{
 		conn:    nil,
 		data:    make([]string, threads),
@@ -54,6 +60,9 @@ func New(addr string, threads int, img *image.NRGBA) (*PixelflutClient, error) {
 		offset: PixelflutOffset{
 			HorizontalDriftRight: true,
 			VerticalDriftRight:   true,
+			Framerate:            framerate,
+			DriftFactorX:         driftX,
+			DriftFactorY:         driftY,
 		},
 	}), nil
 }
@@ -83,6 +92,15 @@ func (pf *PixelflutClient) Init() (err error) {
 	slog.Info("Connected")
 
 	if err := pf.SetCanvasSize(); err != nil {
+		return err
+	}
+
+	randomColor := img.GetRandomColor()
+	slog.Info("set color overlay to",
+		slog.Int("r", int(randomColor.R)),
+		slog.Int("g", int(randomColor.G)),
+		slog.Int("b", int(randomColor.B)))
+	if err := img.AddColorOverlay(pf.img, randomColor, 248); err != nil {
 		return err
 	}
 

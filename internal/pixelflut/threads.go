@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"dev.kaesebrot.eu/go/pixelflut-client/internal/img"
 )
 
 func (pf *PixelflutClient) GeneratePixelData() {
@@ -17,8 +19,8 @@ func (pf *PixelflutClient) GeneratePixelData() {
 
 		for x := 0; x < imgSize.Bounds().Max.X; x++ {
 			for y := 0; y < imgSize.Bounds().Max.Y; y++ {
-				c := pf.img.RGBA64At(x, y)
-				canvasPosX, canvasPosY := int(pf.offset.X.Load())+x, int(pf.offset.Y.Load())+y
+				c := pf.img.NRGBAAt(x, y)
+				canvasPosX, canvasPosY := int(pf.offset.X)+x, int(pf.offset.Y)+y
 				if c.A < 248 {
 					continue
 				}
@@ -35,61 +37,71 @@ func (pf *PixelflutClient) GeneratePixelData() {
 	}
 }
 
-func (pf *PixelflutClient) GenerateOffset() {
+func (pf *PixelflutClient) GenerateOffsetAndChangeColor() {
 	rect := pf.img.Bounds()
 
-	pf.offset.X.Store(0)
-	pf.offset.Y.Store(0)
+	pf.offset.X = 0.0
+	pf.offset.Y = 0.0
+
+	driftFactorXPerFrame := float64(pf.offset.DriftFactorX) / float64(pf.offset.Framerate)
+	driftFactorYPerFrame := float64(pf.offset.DriftFactorY) / float64(pf.offset.Framerate)
+	frametime := time.Second / time.Duration(pf.offset.Framerate)
 
 	for {
 		start := time.Now()
 		bounce := false
-		x, y := pf.offset.X.Load(), pf.offset.Y.Load()
+		x, y := pf.offset.X, pf.offset.Y
 
 		if pf.offset.HorizontalDriftRight {
-			x++
+			x = x + 1.0*driftFactorXPerFrame
 		} else {
-			x--
+			x = x - 1.0*driftFactorXPerFrame
 		}
 
-		if x+int32(rect.Dx()) >= pf.canvas.MaxX-1 {
+		if int32(x+float64(rect.Dx())) >= pf.canvas.MaxX-1 {
 			pf.offset.HorizontalDriftRight = false
 			bounce = true
 			slog.Info("Bounce bottom")
 		}
 
-		if x < pf.canvas.MinX {
+		if int32(x) < pf.canvas.MinX {
 			pf.offset.HorizontalDriftRight = true
 			bounce = true
 			slog.Info("Bounce top")
 		}
 
 		if pf.offset.VerticalDriftRight {
-			y++
+			y = y + 1.0*driftFactorYPerFrame
 		} else {
-			y--
+			y = y - 1.0*driftFactorYPerFrame
 		}
 
-		if y+int32(rect.Dy()) >= pf.canvas.MaxY-1 {
+		if int32(y+float64(rect.Dy())) >= pf.canvas.MaxY-1 {
 			pf.offset.VerticalDriftRight = false
 			bounce = true
 			slog.Info("Bounce right")
 		}
 
-		if y < pf.canvas.MinY {
+		if int32(y) < pf.canvas.MinY {
 			pf.offset.VerticalDriftRight = true
 			bounce = true
 			slog.Info("Bounce left")
 		}
 
-		pf.offset.X.Store(x)
-		pf.offset.Y.Store(y)
+		pf.offset.X = x
+		pf.offset.Y = y
 
 		if bounce {
-			// change color
+			randomColor := img.GetRandomColor()
+			slog.Info("set color overlay to",
+				slog.Int("r", int(randomColor.R)),
+				slog.Int("g", int(randomColor.G)),
+				slog.Int("b", int(randomColor.B)))
+
+			_ = img.AddColorOverlay(pf.img, randomColor, 248)
 		}
 
-		sleepTime := time.Second - time.Since(start)
+		sleepTime := frametime - time.Since(start)
 		if sleepTime < 0 {
 			sleepTime = 0
 		}
@@ -110,7 +122,7 @@ func (pf *PixelflutClient) WriteThread(i int) {
 func (pf *PixelflutClient) StartThreads() {
 	var wg sync.WaitGroup
 
-	wg.Go(pf.GenerateOffset)
+	wg.Go(pf.GenerateOffsetAndChangeColor)
 	wg.Go(pf.GeneratePixelData)
 
 	for threadNum := range pf.threads {
