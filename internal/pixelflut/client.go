@@ -19,13 +19,13 @@ type PixelflutClient struct {
 	threads int
 	data    []string
 
-	offset offset
+	offset PixelflutOffset
 	canvas PixelflutCanvas
 
 	img *image.NRGBA
 }
 
-type offset struct {
+type PixelflutOffset struct {
 	X atomic.Int32
 	Y atomic.Int32
 
@@ -51,7 +51,7 @@ func New(addr string, threads int, img *image.NRGBA) (*PixelflutClient, error) {
 		threads: threads,
 		addr:    addr,
 		img:     img,
-		offset: offset{
+		offset: PixelflutOffset{
 			HorizontalDriftRight: true,
 			VerticalDriftRight:   true,
 		},
