@@ -3,6 +3,7 @@ package pixelflut
 import (
 	"bufio"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,7 @@ func (pf *PixelflutClient) GenerateOffset() {
 
 	for {
 		start := time.Now()
+		bounce := false
 		x, y := pf.offset.X.Load(), pf.offset.Y.Load()
 
 		if pf.offset.HorizontalDriftRight {
@@ -52,10 +54,14 @@ func (pf *PixelflutClient) GenerateOffset() {
 
 		if x+int32(rect.Dx()) >= pf.canvas.MaxX-1 {
 			pf.offset.HorizontalDriftRight = false
+			bounce = true
+			slog.Info("Bounce bottom")
 		}
 
 		if x < pf.canvas.MinX {
 			pf.offset.HorizontalDriftRight = true
+			bounce = true
+			slog.Info("Bounce top")
 		}
 
 		if pf.offset.VerticalDriftRight {
@@ -66,19 +72,29 @@ func (pf *PixelflutClient) GenerateOffset() {
 
 		if y+int32(rect.Dy()) >= pf.canvas.MaxY-1 {
 			pf.offset.VerticalDriftRight = false
+			bounce = true
+			slog.Info("Bounce right")
 		}
 
-		if y < pf.canvas.MaxY {
+		if y < pf.canvas.MinY {
 			pf.offset.VerticalDriftRight = true
+			bounce = true
+			slog.Info("Bounce left")
 		}
 
 		pf.offset.X.Store(x)
 		pf.offset.Y.Store(y)
 
+		if bounce {
+			// change color
+		}
+
 		sleepTime := time.Second - time.Since(start)
 		if sleepTime < 0 {
 			sleepTime = 0
 		}
+
+		slog.Info("canvas offset", slog.Int("x", int(x)), slog.Int("y", int(y)))
 		time.Sleep(sleepTime)
 	}
 }
