@@ -1,0 +1,129 @@
+package pixelflut
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"image"
+	"log/slog"
+	"net"
+	"strconv"
+	"strings"
+	"sync/atomic"
+)
+
+type PixelflutClient struct {
+	addr string
+
+	conn    *net.TCPConn
+	threads int
+	data    []string
+
+	offset offset
+	canvas PixelflutCanvas
+
+	img *image.NRGBA
+}
+
+type offset struct {
+	X atomic.Int32
+	Y atomic.Int32
+
+	HorizontalDriftRight bool
+	VerticalDriftRight   bool
+}
+
+type PixelflutCanvas struct {
+	MinX int32
+	MinY int32
+	MaxX int32
+	MaxY int32
+}
+
+const (
+	template = "PX %d %d %02x%02x%02x%02x\n"
+)
+
+func New(addr string, threads int, img *image.NRGBA) (*PixelflutClient, error) {
+	return new(PixelflutClient{
+		conn:    nil,
+		data:    make([]string, threads),
+		threads: threads,
+		addr:    addr,
+		img:     img,
+		offset: offset{
+			HorizontalDriftRight: true,
+			VerticalDriftRight:   true,
+		},
+	}), nil
+}
+
+func (pf *PixelflutClient) Init() (err error) {
+	slog.Info("Connecting", slog.String("server", pf.addr))
+	var conn *net.TCPConn
+
+	defer func() {
+		if err != nil && conn != nil {
+			err = errors.Join(err, conn.Close())
+		}
+	}()
+
+	tcpAddr, err := net.ResolveTCPAddr("tcp", pf.addr)
+	if err != nil {
+		return err
+	}
+
+	conn, err = net.DialTCP("tcp", nil, tcpAddr)
+	if err != nil {
+		return err
+	}
+	conn.SetNoDelay(true)
+	pf.conn = conn
+
+	if err := pf.SetCanvasSize(); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (pf *PixelflutClient) Close() error {
+	return pf.conn.Close()
+}
+
+func (pf *PixelflutClient) SetCanvasSize() error {
+	_, err := fmt.Fprint(pf.conn, "SIZE")
+	if err != nil {
+		return err
+	}
+	reader := bufio.NewReader(pf.conn)
+	returnedSize, err := reader.ReadString('\n')
+	if err != nil {
+		return err
+	}
+
+	returnedSize = strings.TrimSpace(returnedSize)
+
+	splitSize := strings.Split(returnedSize, " ")
+	if len(splitSize) != 3 {
+		return errors.New("error splitting size response")
+	}
+
+	x, err := strconv.Atoi(splitSize[1])
+	if err != nil {
+		return err
+	}
+	y, err := strconv.Atoi(splitSize[2])
+	if err != nil {
+		return err
+	}
+
+	pf.canvas = PixelflutCanvas{
+		MinX: 0,
+		MinY: 0,
+		MaxX: int32(x),
+		MaxY: int32(y),
+	}
+
+	return nil
+}
